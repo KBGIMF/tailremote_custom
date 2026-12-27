@@ -213,6 +213,13 @@ option(TAILREMOTE_BUILD_TESTS "Build Windows unit tests" OFF)
 if(TAILREMOTE_BUILD_TESTS)
   enable_testing()
 
+  # Manual probes require an interactive Windows session; never switch displays in CTest.
+  foreach(probe privacy_probe privacy_roundtrip)
+    add_executable(${probe} EXCLUDE_FROM_ALL tests/${probe}.cpp)
+    target_include_directories(${probe} PRIVATE host)
+    target_link_libraries(${probe} PRIVATE user32)
+  endforeach()
+
   add_executable(test_privacy tests/test_privacy.cpp)
   target_include_directories(test_privacy PRIVATE host)
   add_test(NAME test_privacy COMMAND test_privacy)
