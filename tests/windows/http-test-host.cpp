@@ -9,6 +9,7 @@ int wmain(int argc, wchar_t** argv) {
     RoInitialize(RO_INIT_MULTITHREADED);
     std::atomic_bool quitting = false;
     tv::HostTestOptions options;
+    options.simulatePrivacy = true; // Memory only: no Windows display, hotkey or lock operations.
     options.webDirOverride = argv[1];
     options.transferDirectory = argv[2];
     if (argc == 4) options.localKeyPath = argv[3];

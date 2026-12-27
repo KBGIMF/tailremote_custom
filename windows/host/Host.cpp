@@ -85,6 +85,11 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     }
     HostState state(options ? options->transferDirectory : std::wstring{});
     state.test = test;
+    if (!test) {
+        state.privacyReady = privacy::recoverStartup();
+        state.privacyDefault = settings::read()["privacyDefault"].boolean(false);
+    }
+    if (test && options) state.privacyReady = options->simulatePrivacy;
     state.physicalModes = !test || testOutput;
     state.port = options ? options->port : (test ? 17582 : 17581);
     state.localHost = "127.0.0.1:" + std::to_string(state.port);
@@ -428,6 +433,10 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         if (!saveSettings(body, &saveErr)) {
             return replyError(res, saveErr.empty() ? "Could not save settings" : saveErr, 400);
         }
+        if (body["privacyDefault"].isBool()) {
+            std::lock_guard lock(state.mutex);
+            state.privacyDefault=body.boolean("privacyDefault",false);
+        }
         auto outDoc = MutJsonDoc::object();
         outDoc.root().set("ok", true);
         reply(res, outDoc);
@@ -506,6 +515,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         bool powerActive = false;
         while (!stop.stop_requested() && !quitting) {
             Sleep(200);
+            maintainPrivacy(state);
             bool hasSessions = false;
             if (++ticks % 5 == 0) {
                 std::vector<std::shared_ptr<Session>> expired;
@@ -524,7 +534,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                         }
                     }
                     hasSessions = !sessions.empty();
-                    if (restorePending && sessions.empty()) {
+                    if (!state.privacyState.guarded() && restorePending && sessions.empty()) {
                         auto now=Clock::now();
                         if (!idleSince) idleSince=now;
                         if (now-*idleSince >= std::chrono::seconds(3)) {
@@ -535,7 +545,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 if (shouldRestore) {
                     std::lock_guard modeLock(state.displayModeMutex);
                     std::lock_guard lock(mutex);
-                    if (restorePending && sessions.empty() &&
+                    if (!state.privacyState.guarded() && restorePending && sessions.empty() &&
                         idleSince && (Clock::now() - *idleSince >= std::chrono::seconds(3))) {
                         restorePending = !restoreModes();
                         idleSince = Clock::now();
@@ -612,7 +622,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     directMdns.stop();
     updaterMgr.setOnStateChanged(nullptr);
     sessions.clear();
-    if (state.physicalModes) restoreModes();
+    if (state.physicalModes && !state.privacyState.guarded()) restoreModes();
     return true;
 }
 }

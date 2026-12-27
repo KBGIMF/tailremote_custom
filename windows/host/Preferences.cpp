@@ -131,6 +131,9 @@ bool saveSettings(JsonVal settings, std::string* err) {
         }
         markLoginItemConfigured();
     }
+    if (settings["privacyDefault"].isBool() && !settings::update([&](MutJsonVal root) {
+        root.set("privacyDefault",settings.boolean("privacyDefault",false));
+    },err)) return false;
     auto skippedVal = settings["skippedUpdateVersion"];
     if (skippedVal.isString()) {
         if (!settings::update([&](MutJsonVal root) {

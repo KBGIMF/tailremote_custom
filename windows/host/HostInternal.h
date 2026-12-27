@@ -1,5 +1,6 @@
 #pragma once
 #include "DirectNetwork.h"
+#include "privacy/Coordinator.h"
 #include "rtc/Session.h"
 #include "Tailnet.h"
 #include "transfer/Transfer.h"
@@ -20,7 +21,7 @@
 namespace tv::host_detail {
 using Req = http::Request;
 using Res = http::Response;
-struct Active { std::string owner, clientId; std::vector<std::string> hostIPs; bool direct = false; std::shared_ptr<Session> session; };
+struct Active { std::string owner, clientId; std::vector<std::string> hostIPs; bool direct = false; std::shared_ptr<Session> session; std::string grant, label; };
 using SessionMap = tv::FlatMap<std::string, Active>;
 struct AuthFailures {
     tv::FlatMap<std::string, std::vector<std::chrono::steady_clock::time_point>> byPeer;
@@ -50,6 +51,9 @@ struct HostState {
     Transfer transfer;
     updater::RemoteManager updaterMgr;
     SessionMap sessions;
+    privacy::Coordinator privacyState;
+    bool privacyReady = false;
+    bool privacyDefault = false;
     bool restorePending = false;
     std::optional<std::chrono::steady_clock::time_point> idleSince;
     std::function<bool(const Req&)> local;
@@ -96,6 +100,9 @@ bool isDirectCookieValid(const Req& req, const std::string& token);
 void registerTailnetAuth(http::Server& server, HostState& state);
 void registerDirectAuth(http::Server& srv, HostState& state);
 void expireAuthFailures(HostState& state);
+bool privacyAccess(HostState&,const Req&,bool);
+void registerPrivacy(http::Server&,bool,HostState&);
+void maintainPrivacy(HostState&);
 void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state);
 void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state);
 void registerPeersRoute(http::Server& server, HostState& state, std::function<void()> onLocalRequest = {});

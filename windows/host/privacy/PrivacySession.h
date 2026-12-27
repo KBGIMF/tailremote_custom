@@ -20,6 +20,13 @@ public:
     static constexpr auto grace = std::chrono::seconds(30);
     static constexpr auto lockLimit = std::chrono::seconds(10);
 
+    bool awaiting(const Id& id) const { return pending.contains(id); }
+    bool nominated(const Id& id) const { return !id.empty() && nominee == id; }
+    bool end(const Id& caller) {
+        if (state != Phase::Active || leader != caller) return false;
+        state = Phase::Restoring;
+        return true;
+    }
     Phase phase() const { return state; }
     const Id& primary() const { return leader; }
     bool lockTimedOut() const { return timeout; }

@@ -11,6 +11,7 @@
 #include "transfer/Transfer.h"
 #include "updater/Updater.h"
 #include "VirtualDisplay.h"
+#include "privacy/DisplayLease.h"
 #include "WinFs.h"
 #include <windows.h>
 #include "HttpClient.h"
@@ -437,6 +438,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
             if (wargc >= 2 && std::wstring_view(wargv[1]) == L"--read-clipboard-files") {
                 LocalFree(wargv);
                 return tv::Transfer::runReadClipboardFilesHelper();
+            }
+            if (wargc == 3 && std::wstring_view(wargv[1]) == L"--privacy-watch") {
+                auto handle = reinterpret_cast<HANDLE>(_wcstoui64(wargv[2], nullptr, 10));
+                LocalFree(wargv);
+                return tv::privacy::watchdog(handle);
             }
             if (wargc >= 2 && std::wstring_view(wargv[1]) == L"--setup") {
                 LocalFree(wargv);

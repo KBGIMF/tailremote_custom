@@ -68,6 +68,10 @@ public:
     SessionDiag diagnostics() const;
     bool expired() const;
     void displayChanged();
+    bool privacyConnected() const { return connected_.load() && !closed_.load(); }
+    void pausePrivacy(bool pause) {
+        if (privacyPaused_.exchange(pause) != pause && pause) input_.release();
+    }
     void sendMessage(const std::string& text);
     void sendBinary(const uint8_t* data, size_t len);
     void sendBinary(const std::vector<uint8_t>& data);
@@ -97,6 +101,7 @@ private:
     Loopback loopback_;
 
     int fps_, maxBitrate_, startBitrate_;
+    std::atomic_bool privacyPaused_{false};
     std::atomic_bool offered_{false};
     bool rateConfigured_ = false;
     std::string remoteIceUfrag_;

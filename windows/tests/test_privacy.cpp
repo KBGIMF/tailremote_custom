@@ -75,5 +75,22 @@ int main() {
     s.tick(t+32s,true);
     CHECK(s.phase()==P::Restoring && !s.lockTimedOut());
     CHECK(s.restored(true));
+    CHECK(s.begin("phone",online));
+    CHECK(s.prepared(true));
+    CHECK(s.nominate("phone","pc",t));
+    s.leave("phone",false,t);
+    CHECK(!s.respond("pc",true,t+1s));
+    CHECK(s.reconnect("phone",t+2s));
+    CHECK(!s.end("pc"));
+    CHECK(s.end("phone"));
+    CHECK(!s.permits("pc",A::View));
+    CHECK(s.restored(true));
+    CHECK(s.begin("phone",online));
+    CHECK(s.prepared(true));
+    s.emergency(t);
+    s.emergency(t+9s);
+    s.tick(t+10s);
+    CHECK(s.phase()==P::Restoring && s.lockTimedOut());
+    CHECK(s.restored(true));
     std::puts("privacy session checks passed");
 }

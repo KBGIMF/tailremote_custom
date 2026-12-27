@@ -161,6 +161,7 @@ void Session::onDataChannelOpenCb(void* ud, const char* label) {
 
 void Session::onDataChannelMessageCb(void* ud, const uint8_t* data, size_t len) {
     auto* self = static_cast<Session*>(ud);
+    if (self->privacyPaused_.load()) return;
     if (!data || len == 0 || self->closed_.load(std::memory_order_acquire)) return;
     self->peerEventCount_.fetch_add(1, std::memory_order_relaxed);
     if (data[0] >= 0x01 && data[0] <= 0x09) {
@@ -219,6 +220,7 @@ void Session::startVideoLocked(VideoCodec codec, H264Profile h264Profile, Captur
         [this](const EncodedPacket& p, uint32_t rtpTs90k) {
             if (closed_.load(std::memory_order_acquire) ||
                 !connected_.load(std::memory_order_acquire) || !transport_ || !p.data || p.size == 0) return;
+            if (privacyPaused_.load()) return;
             tailrtc_video_frame_t vf{};
             vf.codec = negotiatedCodec_;
             vf.data = p.data;
@@ -258,6 +260,7 @@ void Session::syncAudioLocked(bool wantAudio) {
             loopback_.start([this](const uint8_t* opusData, size_t len, uint32_t rtpTs48k) {
                 if (closed_.load(std::memory_order_acquire) ||
                     !connected_.load(std::memory_order_acquire) || !transport_ || !opusData || len == 0) return;
+                if (privacyPaused_.load()) return;
                 tailrtc_send_audio_packet(transport_, opusData, len, rtpTs48k);
             });
         }
@@ -495,11 +498,13 @@ void Session::displayChanged() {
 
 void Session::sendMessage(const std::string& text) {
     if (!transport_ || !dcOpen_.load(std::memory_order_acquire)) return;
+    if (privacyPaused_.load()) return;
     tailrtc_send_datachannel(transport_, text.data(), text.size());
 }
 
 void Session::sendBinary(const uint8_t* data, size_t len) {
     if (!transport_ || !dcOpen_.load(std::memory_order_acquire) || !data || len == 0) return;
+    if (privacyPaused_.load()) return;
     tailrtc_send_datachannel_binary(transport_, data, len);
 }
 

@@ -277,6 +277,10 @@ void registerTailnetAuth(http::Server& server, HostState& state) {
         if (!checkBodyLimit(r, res)) {
             return http::Server::HandlerResponse::Handled;
         }
+        if (!privacyAccess(state,r,false)) {
+            replyError(res,"Privacy session in progress",403);
+            return http::Server::HandlerResponse::Handled;
+        }
         return http::Server::HandlerResponse::Unhandled;
     });
 }
@@ -418,6 +422,10 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
                     return http::Server::HandlerResponse::Handled;
                 }
             }
+        }
+        if (!privacyAccess(state,r,true)) {
+            replyError(res,"Privacy session in progress",403);
+            return http::Server::HandlerResponse::Handled;
         }
         return http::Server::HandlerResponse::Unhandled;
     });

@@ -92,6 +92,7 @@ RECT resolveDisplayBounds(const std::string& displayId) {
 } // namespace
 
 void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
+    registerPrivacy(srv,isDirect,state);
     auto& test = state.test;
     auto& local = state.local;
     auto& available = state.available;
@@ -111,6 +112,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
         auto owner = ownerOf(r);
         {
             std::lock_guard lock(mutex);
+            if (state.privacyState.guarded()) return replyError(res,"Protected session",403);
             if (r.method == "POST") {
                 for (auto it = sessions.begin(); it != sessions.end(); ) {
                     if (it->second.owner == owner) {
@@ -137,7 +139,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
     srv.Post("/api/offer", [&, isDirect, ownerOf](const Req& r, Res& res){
         if (!test) state.updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
         if (!isDirect && !test && local(r)) return replyError(res, "Open TailRemote from another tailnet device", 403);
-        if (!test) wakeDisplay();
+
         auto offerDoc = parseBody(r.body);
         if (!offerDoc) return replyError(res, "Invalid JSON body", 400);
         auto offer = offerDoc.root();
@@ -166,8 +168,19 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 if (clientId.size() > 64) clientId.resize(64);
             }
         }
+        std::string grant, label;
+        if (!generateId(grant) || !generateId(label)) return replyError(res,"Session setup failed",500);
+        const auto supplied=r.get_header_value("X-Privacy-Grant");
+        bool protectedOffer=false;
+        auto authorized=[&]() {
+            auto& c=state.privacyState;
+            return c.permitted(supplied,owner,isDirect) && c.peers.at(supplied).session.empty() &&
+                (supplied==c.policy.primary() || privacy::Clock::now()<c.peers.at(supplied).admitUntil) &&
+                ((c.active() && c.policy.permits(supplied,privacy::PrivacySession::Access::Control)) ||
+                 (c.policy.phase()==privacy::Phase::Reconnecting && supplied==c.policy.primary()));
+        };
         auto survivingSessions = [&]() -> size_t {
-            if (clientId.empty()) return sessions.size();
+            if (protectedOffer || clientId.empty()) return sessions.size();
             size_t count = 0;
             for (const auto& [sid, active] : sessions) {
                 if (active.clientId == clientId) ++count;
@@ -177,6 +190,15 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
         Display targetDisplay{};
         {
             std::lock_guard lock(mutex);
+            protectedOffer=state.privacyState.guarded();
+            if (protectedOffer && !authorized()) {
+                auto& c=state.privacyState;
+                if (c.permitted(supplied,owner,isDirect) && c.policy.primary()==supplied)
+                    return replyError(res,"Waiting for previous connection",409);
+                return replyError(res,"Approval required",403);
+            }
+            if (!protectedOffer && (state.privacyDefault || !supplied.empty()) && !offer.boolean("ordinary",false))
+                return replyError(res,"Select privacy mode first",409);
             if (survivingSessions() >= 8) return replyError(res, "Host session limit reached", 429);
             if (isDirect) {
                 if (!directCfg.enabled || !isDirectCookieValid(r, directCfg.token)) {
@@ -194,9 +216,14 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 }
             }
             auto outputs=available();
-            auto d=std::find_if(outputs.begin(),outputs.end(),[&](const auto& display){return display.id==displayID;});
+            auto d=std::find_if(outputs.begin(),outputs.end(),[&](const auto& display){return protectedOffer ? vdd::isVirtualOutput(display.name) : display.id==displayID;});
             if(d==outputs.end()) return replyError(res, "Display unavailable", 404);
             targetDisplay = *d;
+        }
+        if (!protectedOffer && !test) {
+            std::lock_guard lock(mutex);
+            if (state.privacyState.guarded()) return replyError(res,"Privacy state changed",409);
+            wakeDisplay();
         }
         // Construct Session outside `mutex`.
         std::shared_ptr<Session> session = std::make_shared<Session>(rtc, targetDisplay, fps, cap, showCursor);
@@ -207,14 +234,25 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
         const char* rejectMsg = nullptr;
         {
             std::lock_guard lock(mutex);
-            if (survivingSessions() >= 8) {
+            auto& c=state.privacyState;
+            if (c.guarded()!=protectedOffer || (protectedOffer && !authorized())) {
+                rejectStatus=403;
+                rejectMsg="Privacy state changed";
+            } else if (survivingSessions() >= 8) {
                 rejectStatus = 429;
                 rejectMsg = "Host session limit reached";
             } else if (isDirect && (!directCfg.enabled || !isDirectCookieValid(r, directCfg.token))) {
                 rejectStatus = 401;
                 rejectMsg = "Authentication required.";
             } else {
-                sessions.emplace(key, Active{owner, clientId, hostIPs, isDirect, session});
+                if (protectedOffer) {
+                    grant=supplied;
+                    auto& p=c.peers.at(grant);
+                    label=p.label;
+                    p.session=key;
+                    if (!c.active()) session->pausePrivacy(true);
+                }
+                sessions.emplace(key, Active{owner, clientId, hostIPs, isDirect, session, grant, label});
                 idleSince.reset();
             }
         }
@@ -277,7 +315,9 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             if (sessions.find(key) == sessions.end()) {
                 return replyError(res, isDirect ? "Authentication required." : "Session closed", isDirect ? 401 : 404);
             }
-            if (!clientId.empty()) {
+            auto& c=state.privacyState;
+            // The maintenance loop resumes members only after RTC is connected.
+            if (!c.guarded() && !clientId.empty()) {
                 for (auto it = sessions.begin(); it != sessions.end(); ) {
                     if (it->first != key && it->second.clientId != clientId) {
                         displaced.push_back(std::move(it->second.session));
@@ -294,7 +334,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             displaced.clear();
         }
         auto doc = MutJsonDoc::object();
-        doc.root().set("sessionID", key)
+        doc.root().set("sessionID", key).set("privacyGrant",grant)
                   .set("sdp", sdp);
         reply(res, doc);
     });
@@ -307,6 +347,8 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             std::lock_guard lock(mutex);
             auto i = sessions.find(r.segment);
             if (i == sessions.end() || i->second.owner != ownerOf(r)) return replyError(res, "Session closed", 404);
+            if (state.privacyState.guarded() && (i->second.grant!=r.get_header_value("X-Privacy-Grant") ||
+                r.path.ends_with("/display"))) return replyError(res,"Protected session",403);
             session = i->second.session;
             sessDirect = i->second.direct;
             if (!i->second.hostIPs.empty()) {
@@ -318,6 +360,13 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 networkPath = lookupPeerNetworkInfo(net.peers, i->second.owner).networkPath;
             }
             if (r.method == "DELETE") {
+                if (state.privacyState.guarded()) {
+                    auto& c=state.privacyState;
+                    if (c.peers.contains(i->second.grant)) c.peers.at(i->second.grant).session.clear();
+                    c.policy.leave(i->second.grant,r.get_header_value("X-Privacy-Exit")=="end",privacy::Clock::now());
+                    if (c.policy.primary()!=i->second.grant) c.peers.erase(i->second.grant);
+                    if (!c.active()) for (auto& [id,a]:sessions) a.session->pausePrivacy(true);
+                }
                 recordSessionDiagLocked(state, session->diagnostics());
                 sessions.erase(i);
             }

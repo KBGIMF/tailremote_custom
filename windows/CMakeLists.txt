@@ -132,6 +132,7 @@ add_library(host STATIC
   host/HostAuth.cpp
   host/HostRoutes.cpp
   host/HostSessionRoutes.cpp
+  host/privacy/PrivacyRoutes.cpp
   host/TailHTTP.cpp
   host/Tailnet.cpp
   host/SettingsStore.cpp
@@ -219,6 +220,10 @@ if(TAILREMOTE_BUILD_TESTS)
     target_include_directories(${probe} PRIVATE host)
     target_link_libraries(${probe} PRIVATE user32)
   endforeach()
+
+  add_executable(test_privacy_layout tests/test_privacy_layout.cpp)
+  target_include_directories(test_privacy_layout PRIVATE host)
+  add_test(NAME test_privacy_layout COMMAND test_privacy_layout)
 
   add_executable(test_privacy tests/test_privacy.cpp)
   target_include_directories(test_privacy PRIVATE host)

@@ -280,6 +280,37 @@ class HTTPContract(unittest.TestCase):
         self.assertEqual(self.request(headers={'Tailscale-Funnel-Request':'true'},port=p)[0],403)
         r = self.post('/api/auth',json.dumps({'token':token}).encode(),headers={'Origin':origin},port=p)
         self.assertEqual(r[0],200); self.assertIn('tr_direct='+token,r[1]['set-cookie'])
+    def test_privacy_approval_and_handoff(self):
+        port, token = self.enable()
+        auth = {'Origin': f'http://127.0.0.1:{port}', 'Cookie':'tr_direct='+token}
+        def act(name, grant='', target='', code=200):
+            headers = dict(auth, **{'X-Privacy-Grant': grant})
+            resp = self.post('/api/privacy',json.dumps({'action':name,'id':target}).encode(),
+                             headers=headers,port=port)
+            self.assertEqual(resp[0],code,resp)
+            return json.loads(resp[2])
+        first = act('start')
+        self.assertTrue(first['primary'])
+        owner = first['grant']
+        act('start',code=409)
+        guest = act('join')['grant']
+        self.assertTrue(act('poll',guest)['pending'])
+        self.assertEqual(self.request('/api/clipboard',port=port,headers=auth)[0],403)
+        self.assertEqual(self.post('/api/control-state',port=port,headers=auth)[0],403)
+        pending = act('poll',owner)['requests'][0]['id']
+        act('approve',guest,pending,403)
+        act('approve',pending,pending,403)
+        act('approve',owner,pending)
+        act('approve',owner,pending,403)
+        self.assertFalse(act('poll',guest)['pending'])
+        act('off',guest,code=403)
+        act('transfer',owner,pending)
+        self.assertTrue(act('poll',guest)['nominated'])
+        self.assertTrue(act('accept',guest)['primary'])
+        act('off',owner,code=403)
+        self.assertFalse(act('off',guest)['active'])
+        act('poll',guest,code=403)
+
     def test_direct_file_auth_origin(self):
         p, token = self.enable(); cookie = {'Cookie':'tr_direct='+token}; origin=f'http://127.0.0.1:{p}'
         b=payload(32768); (self.files/'文件 café.png').write_bytes(b)

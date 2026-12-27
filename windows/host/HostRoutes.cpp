@@ -252,10 +252,13 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
             std::lock_guard lock(mutex);
             netAuthority = net.authority;
             netError = net.error;
+            payload.set("privacySupported",state.privacyReady)
+                   .set("privacyDefault",state.privacyDefault)
+                   .set("privacyActive",state.privacyState.guarded());
             sessionRows.reserve(sessions.size());
             for (const auto& [sid, active] : sessions) {
                 SessionRow row;
-                row.id = sid;
+                row.id = state.privacyState.guarded() ? active.label : sid;
                 row.direct = active.direct;
                 row.diag = active.session->diagnostics();
                 recordSessionDiagLocked(state, row.diag);
