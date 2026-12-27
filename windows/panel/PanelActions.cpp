@@ -600,6 +600,17 @@ void activate(int id) {
         sendDirectAction(doc.dump());
         return;
     }
+    case PrivacyMode: {
+        const bool zh = model.language.starts_with("zh");
+        if (!model.privacyDefault && MessageBoxW(window,
+            zh ? L"\u9ed8\u8ba4\u4f7f\u7528\u9690\u79c1\u6a21\u5f0f\uff1f\u7269\u7406\u5c4f\u5e55\u5c06\u6682\u505c\u663e\u793a\u3002\u6309 Ctrl+Alt+Shift+F10 \u53ef\u7d27\u6025\u6062\u590d\u3002"
+               : L"Prefer privacy mode? Physical displays will pause. Press Ctrl+Alt+Shift+F10 to recover.",
+            L"TailRemote", MB_OKCANCEL | MB_ICONINFORMATION) != IDOK) return;
+        if (!panel::postSettings(model.privacyDefault ? "{\"privacyDefault\":false}" : "{\"privacyDefault\":true}"))
+            MessageBoxW(window, zh ? L"\u65e0\u6cd5\u4fdd\u5b58\u8bbe\u7f6e" : L"Unable to save settings", L"TailRemote", MB_ICONWARNING);
+        refresh();
+        return;
+    }
     case Login: {
         pending = !model.login;
         settingsBusy = true;

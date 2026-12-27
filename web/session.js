@@ -1,5 +1,6 @@
 import { codecName, createHevcFallbackTracker, createJitterBufferController, hasMain10HEVC, shouldPreferHdr, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
-import { api, getClientId } from './api.js';
+import { privacyActive, privacyConnected, privacyDisconnected } from './privacy.js';
+import { api, getClientId, privacyHeaders } from './api.js';
 import { resolveOfferMaxSize } from './display-mode.js';
 import { t } from './i18n.js';
 import { inputSender } from './input.js';
@@ -158,6 +159,7 @@ export function initSession({
     clearFirstFrameWatchdog(session, false);
     session.sendInput?.cancelPending?.();
     if (session === current) {
+      privacyDisconnected();
       ov()?.resetHud();
       clearTimeout(pauseResumeTimer);
       pauseResumeTimer = null;
@@ -168,7 +170,9 @@ export function initSession({
     session.pc.close();
     if (deleteRemote && id) {
       const path = '/api/sessions/' + encodeURIComponent(id);
-      fetch(path, { method: 'DELETE', keepalive: pageExit }).catch(() => {});
+      const headers = privacyHeaders();
+      if (pageExit) headers['X-Privacy-Exit']='end';
+      fetch(path, { method: 'DELETE', headers, keepalive: pageExit }).catch(() => {});
     }
   }
   function stopSession({ deleteRemote = true } = {}) {
@@ -597,6 +601,7 @@ export function initSession({
         audio: prefs.audio,
         showCursor: false,
         clientId: getClientId(),
+        ordinary: !privacyActive(),
       };
       if (prefs.dataSaver) request.maxBitrateMbps = 3;
       if (prefs.codec !== 'auto') request.codec = prefs.codec;
@@ -616,6 +621,7 @@ export function initSession({
       session.fps = request.fps;
       const answer = await api('/api/offer', 'POST', request);
       session.id = answer.sessionID;
+      if (generation === version) privacyConnected(answer.privacyGrant);
       if (generation !== version) {
         retire(session);
         return;
@@ -634,6 +640,8 @@ export function initSession({
         suppressAutoReconnect = true;
         clearAutoReconnect(true);
         ov()?.showAuth();
+      } else if (privacyActive() && error.status === 409) {
+        scheduleAutoReconnect(t('conn.lost'));
       } else if (error.code === 'session-locked') {
         suppressAutoReconnect = true;
         clearAutoReconnect(true);

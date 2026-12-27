@@ -31,6 +31,7 @@ struct DirectAddress {
 struct Snapshot {
     std::wstring name, networkError, url;
     int displays = 0, connections = 0;
+    bool privacyDefault = false, privacySupported = false;
     bool reachable = false, login = false, remoteUnlock = false, writeFailed = false;
     bool directEnabled = false;
     int directPort = 7444;
@@ -146,6 +147,8 @@ inline Snapshot fetch(std::optional<bool> setting) {
         if (!pid.empty()) s.controllingPeerIds.push_back(std::move(pid));
     });
     s.login = status.boolean("launchAtLogin", false);
+    s.privacyDefault = status.boolean("privacyDefault",false);
+    s.privacySupported = status.boolean("privacySupported",false);
     s.remoteUnlock = status.boolean("remoteUnlock", s.remoteUnlock);
     if (auto d = status["direct"]; d.isObject()) {
         s.directEnabled = d.boolean("enabled", false);

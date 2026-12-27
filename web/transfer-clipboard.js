@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api, privacyHeaders } from './api.js';
 import { copyTextViaExecCommand, extractClipboardData, readClipboardPayload } from './clipboard-data.js';
 import { t } from './i18n.js';
 import { formatBytes, uploadPastedFiles } from './transfer-queue.js';
@@ -669,13 +669,21 @@ export function installClipboard({
       clipboardToastActive = true;
       showTransferToast(label, {
         actionLabel: t('transfer.download'),
-        onAction: () => {
+        onAction: async () => {
           clipboardToastActive = false;
           hideTransferToast();
           if (activeSessionKey() !== sessKey) return;
           for (const file of files) {
             const link = document.createElement('a');
             link.href = '/api/files/download?token=' + encodeURIComponent(file.token);
+            const headers = privacyHeaders();
+            if (headers['X-Privacy-Grant']) {
+              const result = await fetch(link.href,{headers,cache:'no-store'});
+              if (!result.ok || activeSessionKey() !== sessKey) return;
+              const url = URL.createObjectURL(await result.blob());
+              setTimeout(() => URL.revokeObjectURL(url),60000);
+              link.href = url;
+            }
             link.download = file.name;
             document.body.append(link);
             link.click();

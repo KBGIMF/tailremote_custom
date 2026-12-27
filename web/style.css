@@ -70,6 +70,16 @@ select {
   background-position: right 11px center;
   background-size: 12px 12px;
 }
+#privacyButton[hidden] { display: none; }
+#toolbar #privacyButton[aria-pressed="true"] { color: #52dfa4; }
+#privacyButton.privacy-request { outline: 2px solid #ffc45a; }
+.privacy-dialog { margin: auto; width: min(92vw, 390px); padding: 22px; border: 1px solid #48505e;
+  background: #19202c; color: #fff; border-radius: 18px; box-shadow: 0 12px 48px #0006; }
+.privacy-dialog::backdrop { background: #080c15a6; }
+.privacy-dialog h2 { font-size: 18px; margin: 0 0 10px; }
+.privacy-dialog p { font-size: 14px; line-height: 1.6; color: #dce1eb; margin: 0 0 16px; }
+.privacy-dialog button { padding: 10px 14px; margin: 4px; border-radius: 9px; color: white; background: #394354; }
+.privacy-dialog button:first-of-type { background: #2467db; }
 button:disabled {
   cursor: default;
   opacity: 0.55;

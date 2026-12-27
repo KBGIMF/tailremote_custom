@@ -344,6 +344,9 @@ void layout() {
         : std::clamp(int(std::ceil(measureTextWidth(controls[FooterVersion].text, fmtMono ? fmtMono.Get() : fmtSmall.Get()) / scaleF)) + 16,
                      48, std::max(48, unlockX - 32));
     put(FooterVersion, 20, height - 35, verW, 24);
+    int left = 20 + verW + 8;
+    int space = std::max(0, unlockX - left - 8);
+    put(PrivacyMode, std::max(left, unlockX - 112), height - 35, std::min(space,104), 24);
     put(RemoteUnlock, unlockX, height - 35, unlockW, 24);
     put(Login, loginX, height - 35, loginW, 24);
 
@@ -386,6 +389,7 @@ struct RenderCache {
     double updateProgress = 0.0;
     std::wstring footerTooltip;
     bool login = false;
+    bool privacyDefault = false;
     bool remoteUnlock = false;
     bool fastPoll = false;
     size_t peerCount = 0;
@@ -426,6 +430,7 @@ void render(bool forceLayout) {
         set(TsOpenConsole, T(tv::i18n::Key::TailscaleOpenConsole));
         set(TsGetTailscale, T(tv::i18n::Key::TailscaleGetTailscale));
         set(PeersTitle, T(tv::i18n::Key::SectionMyDevices));
+        set(PrivacyMode, model.language.starts_with("zh") ? L"\u9ed8\u8ba4\u9690\u79c1" : L"Privacy");
         set(RemoteUnlock, T(tv::i18n::Key::RemoteUnlockLabel));
         set(Login, T(tv::i18n::Key::LaunchAtLoginLabel));
         set(NoInterface, T(tv::i18n::Key::DirectStatusNoInterface));
@@ -650,6 +655,11 @@ void render(bool forceLayout) {
         updateTooltipText(FooterVersion, footerTip);
     }
 
+    enableIfChanged(PrivacyMode, model.reachable && model.privacySupported);
+    if (!c.initialized || c.privacyDefault != model.privacyDefault) {
+        c.privacyDefault = model.privacyDefault;
+        invalidateControl(PrivacyMode);
+    }
     enableIfChanged(Login, model.reachable && !settingsBusy);
     enableIfChanged(RemoteUnlock, !serviceBusy);
     if (!c.initialized || model.login != c.login) {

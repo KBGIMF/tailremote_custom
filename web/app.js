@@ -1,3 +1,4 @@
+import { preparePrivacy, privacyActive } from './privacy.js';
 import { api, readStorage, writeStorage } from './api.js';
 import { setAudioOffer } from './codec.js';
 import { resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
@@ -333,6 +334,11 @@ function startViewer() {
         $('reconnect').hidden = true;
         return;
       }
+      if (!await preparePrivacy(status) || !isSelectionCurrent(generation)) {
+        if (isSelectionCurrent(generation)) overlay.showConnection(t('conn.failed'),true);
+        return;
+      }
+      if (privacyActive()) host = await api('/api/status');
       const routeID =
         location.pathname.split('/')[1] === 'display'
           ? decodeURIComponent(location.pathname.split('/')[2] || '')
@@ -365,7 +371,7 @@ function startViewer() {
 
   async function selectDisplay(next, push, generation = beginSelection(), matchViewer = true) {
     if (!isSelectionCurrent(generation)) return;
-    if (next.isVirtual && matchViewer && !phoneViewer) {
+    if (!privacyActive() && next.isVirtual && matchViewer && !phoneViewer) {
       const isWin = host.platform === 'windows';
       const target = viewerMatchTarget(host.platform, { virtual: true });
       const curW = isWin ? (next.pixelWidth || next.width) : next.width;
@@ -469,6 +475,7 @@ function startViewer() {
         const status = await api('/api/status');
         if (getCurrent() !== activeSession || !isSelectionCurrent(gen)) return;
         host = status;
+        if (status.privacyActive || privacyActive()) return;
         const next = display ? status.displays.find((d) => d.id === display.id) : null;
         if (next) {
           await selectDisplay(next, false, beginSelection(), false);

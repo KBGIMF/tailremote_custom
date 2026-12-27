@@ -2,6 +2,10 @@ import { localizeError, localizeUnexpectedResponse, t } from './i18n.js';
 
 const CLIENT_ID_KEY = 'tailremote.clientId';
 const CLIENT_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
+let grant = '';
+export function setPrivacyGrant(value) { grant = value; }
+export function privacyHeaders() { return grant ? { 'X-Privacy-Grant': grant } : {}; }
+
 let cachedClientId = '';
 
 function resolveStorage(kind) {
@@ -83,7 +87,8 @@ export async function api(path, method = 'GET', body, { signal } = {}) {
       response = await fetch(path, {
         method,
         cache: 'no-store',
-        headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+        headers: { ...(path.startsWith('/api/') ? privacyHeaders() : {}),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal,
       });
