@@ -84,7 +84,7 @@ export async function preparePrivacy(host) {
   const normal = ['normal',text('普通连接','Normal')];
   const privateChoice = ['private',text('隐私连接','Private')];
   const answer = await choice(text('连接方式','Connection mode'),
-    text('隐私模式暂停物理显示。已在线的设备会保留原权限。','Privacy pauses physical displays. Existing viewers keep their access.'),
+    text('隐私模式暂停物理显示，已在线设备保留权限。会话结束时先恢复显示再锁屏，现场可能看到桌面。','Privacy pauses physical displays. Existing viewers keep access. Displays return before locking, so the desktop may be visible.'),
     host.privacyDefault ? [privateChoice,normal] : [normal,privateChoice]);
   if (answer === 'private') return start();
   return answer === 'normal';
@@ -109,7 +109,7 @@ async function menu() {
   if (!answer || answer==='close') return;
   const [action,id] = answer.split(':');
   if (action==='off' && !confirm(text('现场人员将能看到你的桌面，继续？','Show the desktop on physical displays?'))) return;
-  if (action==='cancel' && !confirm(text('断开所有连接并锁屏？','Disconnect everyone and lock?'))) return;
+  if (action==='cancel' && !confirm(text('断开所有连接？先恢复显示再锁屏，现场可能看到桌面。','Disconnect everyone? Displays return before locking and may show the desktop.'))) return;
   apply(await call(action,id));
   if (action==='cancel') {
     privacyDisconnected();

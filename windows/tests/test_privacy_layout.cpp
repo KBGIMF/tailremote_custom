@@ -2,6 +2,11 @@
 #include <cstdio>
 using namespace tv::privacy;
 int main() {
+    int sequence=0;
+    auto lock=[&]{sequence=sequence*10+2;};
+    if (recoverAndLock([&]{sequence=1;return false;},lock) || sequence!=1) return 9;
+    sequence=0;
+    if (!recoverAndLock([&]{sequence=sequence*10+1;return true;},lock) || sequence!=12) return 10;
     Topology out;
     if (decode({},out) || decode({1,0,0,0},out)) return 1;
     DWORD n=1;

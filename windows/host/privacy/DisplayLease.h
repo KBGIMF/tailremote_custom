@@ -47,35 +47,50 @@ inline bool loadJournal(Topology& t) {
     data.resize(bytes);
     return decode(data,t);
 }
+inline void reportRecoveryError(const wchar_t* operation,LONG code) {
+    if (!code) return;
+    const auto message=std::wstring(L"TailRemote recovery: ")+operation+L" error "+std::to_wstring(code)+L"\n";
+    OutputDebugStringW(message.c_str());
+}
 inline bool restored(const Topology& saved) {
     Topology current;
-    return !current.read() && matchesLayout(saved,current);
+    const auto error=current.read();
+    reportRecoveryError(L"query",error);
+    return !error && matchesLayout(saved,current);
 }
 inline bool restore(Topology& saved) {
     for (int tries=0; tries<3 && !restored(saved); ++tries) {
-        saved.applyTemporary();
-        Sleep(300);
+        reportRecoveryError(L"apply",saved.applyTemporary());
+        if (!restored(saved)) Sleep(300);
     }
     if (!restored(saved)) {
-        SetDisplayConfig(0,nullptr,0,nullptr,SDC_APPLY | SDC_USE_DATABASE_CURRENT);
-        Sleep(500);
+        reportRecoveryError(L"database",SetDisplayConfig(0,nullptr,0,nullptr,SDC_APPLY | SDC_USE_DATABASE_CURRENT));
+        if (!restored(saved)) Sleep(500);
     }
     if (!restored(saved)) return false;
     RegDeleteKeyValueW(HKEY_CURRENT_USER,recoveryKey,L"LayoutV1");
     return true;
 }
-inline void lockBeforeRecovery() {
+inline void lockAfterRecovery() {
     const auto until=GetTickCount64()+10000;
     while (!isCurrentProcessSessionLocked() && GetTickCount64()<until) {
         LockWorkStation();
         Sleep(500);
     }
 }
+// Both orphaned leases and startup recovery must verify the layout before
+// requesting a secure desktop. Leave the journal intact on failure.
+template<class Restore, class Lock>
+bool recoverAndLock(Restore recover, Lock lock) {
+    if (!recover()) return false;
+    lock();
+    return true;
+}
 inline bool recoverStartup() {
     Topology saved;
     if (!loadJournal(saved)) return true;
-    if (!restored(saved)) lockBeforeRecovery();
-    return restore(saved);
+    if (restored(saved)) return restore(saved);
+    return recoverAndLock([&]{return restore(saved);},lockAfterRecovery);
 }
 
 // Runs independently of the capture worker. The host keeps a heartbeat on
@@ -99,8 +114,7 @@ inline int watchdog(HANDLE mapping) {
         if (elapsed>8000) {
             if (InterlockedCompareExchange(&s->armed,0,0)) {
                 InterlockedExchange(&s->emergency,1);
-                lockBeforeRecovery();
-                return restore(saved) ? 0 : 4;
+                return recoverAndLock([&]{return restore(saved);},lockAfterRecovery) ? 0 : 4;
             }
             break;
         }
@@ -186,6 +200,11 @@ public:
     bool start() {
         Topology all;
         if (signals || saved.read() || saved.validate() || all.read(QDC_ALL_PATHS)) return false;
+        // An all-virtual snapshot cannot establish a safe return path.
+        if (std::none_of(saved.paths.begin(),saved.paths.end(),[](const auto& p) {
+            auto name=sourceName(p);
+            return !name.empty() && !vdd::isVirtualOutput(name);
+        })) return false;
         for (const auto& path:all.paths) {
             if (!path.targetInfo.targetAvailable || !vdd::isVirtualOutput(sourceName(path))) continue;
             auto target=singleOutput(path);

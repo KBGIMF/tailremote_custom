@@ -221,13 +221,16 @@ void maintainPrivacy(HostState& h) {
         for (auto& [id,a]:h.sessions) retired.push_back(std::move(a.session));
         h.sessions.clear();
         c.lease.heartbeat();
-        if (s.phase()==Phase::Locking) {
-            if (h.test || isCurrentProcessSessionLocked()) s.tick(now,true);
-            else LockWorkStation();
-        }
-        if (s.phase()==Phase::Restoring && c.lease.finish()) {
-            s.restored(true);
+        if (s.phase()==Phase::Restoring) {
+            if (!c.lease.finish()) return;
+            s.restored(true,Clock::now());
             forgetMembers(h);
+        }
+        if (s.phase()==Phase::Locking) {
+            if (!s.completeLock(Clock::now(),h.test || isCurrentProcessSessionLocked()))
+                LockWorkStation();
+            else if (s.lockTimedOut())
+                OutputDebugStringW(L"TailRemote: lock confirmation timed out after display recovery");
         }
     }
 }

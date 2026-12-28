@@ -39,6 +39,7 @@ public:
         if (state != Phase::Normal || caller.empty() || connected.contains("") ||
             connected.size() > 8 || !connected.contains(caller) ||
             connected.at(caller) != Role::Controller) return false;
+        timeout = false;
         members = connected;
         leader = caller;
         state = Phase::Preparing;
@@ -99,10 +100,10 @@ public:
             pending.clear();
         } else if (state == Phase::Active || state == Phase::Preparing ||
                    state == Phase::Consent || (state == Phase::Reconnecting && deliberate)) {
-            lock(now);
+            beginRecovery();
         } else if (state == Phase::Restoring && needsConsent) {
             needsConsent = false;
-            lock(now);
+            beginRecovery();
         }
     }
     // Caller must have verified proof of continuity with the original session.
@@ -112,29 +113,34 @@ public:
         state = Phase::Active;
         return true;
     }
-    void emergency(Time now) {
+    void emergency(Time) {
         if (state != Phase::Normal && state != Phase::Locking &&
-            (state != Phase::Restoring || needsConsent)) lock(now);
+            (state != Phase::Restoring || needsConsent)) beginRecovery();
     }
-    void tick(Time now, bool confirmedLocked = false) {
+    void tick(Time now) {
         std::erase_if(pending, [now](const auto& p) { return now >= p.second; });
         if (now >= transferUntil) nominee.clear();
-        if (state == Phase::Reconnecting && now >= deadline) lock(now);
-        if (state == Phase::Locking && (confirmedLocked || now >= deadline)) {
-            timeout = !confirmedLocked;
-            state = Phase::Restoring;
-        }
+        if (state == Phase::Reconnecting && now >= deadline) beginRecovery();
     }
-    bool restored(bool verified) {
+    bool completeLock(Time now, bool confirmed) {
+        if (state != Phase::Locking || (!confirmed && now < deadline)) return false;
+        *this = {};
+        timeout = !confirmed;
+        return true;
+    }
+    bool restored(bool verified, Time now = std::chrono::steady_clock::now()) {
         if (!verified || state != Phase::Restoring) return false;
-        if (needsConsent) state = Phase::Consent;
+        if (lockAfterRestore) {
+            deadline = now + lockLimit;
+            state = Phase::Locking;
+        } else if (needsConsent) state = Phase::Consent;
         else *this = {};
         return true;
     }
 private:
-    void lock(Time now) {
-        deadline = now + lockLimit;
-        state = Phase::Locking;
+    void beginRecovery() {
+        state = Phase::Restoring;
+        lockAfterRestore = true;
         needsConsent = false;
         members.clear();
         pending.clear();
@@ -145,7 +151,7 @@ private:
     Members members;
     std::map<Id, Time> pending;
     Time deadline{}, transferUntil{};
-    bool timeout = false, needsConsent = false;
+    bool timeout = false, needsConsent = false, lockAfterRestore = false;
 };
 
 } // namespace tv::privacy
